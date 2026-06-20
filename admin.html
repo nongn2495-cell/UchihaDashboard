@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Tweak Lock - Admin Panel</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+:root {
+  --bg:#0d0508; --card:#1a0c10; --border:#2e1520;
+  --red:#e8254a; --pink:#f04070; --pink2:#ff6088;
+  --gold:#f5a623; --green:#00e676;
+  --text:#fff; --text2:#c0a0a8; --text3:#8a6070;
+}
+body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; min-height:100vh; display:flex; justify-content:center; }
+.phone { width:100%; max-width:430px; min-height:100vh; background:radial-gradient(ellipse at 80% 20%,#2a0a18 0%,#0d0508 60%); display:flex; flex-direction:column; }
+.topbar { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; flex-shrink:0; border-bottom:1px solid var(--border); }
+.topbar-title { font-size:18px; font-weight:800; color:var(--pink); }
+.logout-btn { background:var(--red); border:none; border-radius:8px; color:#fff; font-size:11px; font-weight:700; padding:6px 14px; cursor:pointer; }
+.scroll-area { flex:1; overflow-y:auto; padding:12px 14px; scrollbar-width:none; }
+.scroll-area::-webkit-scrollbar { display:none; }
+.card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:14px; margin-bottom:10px; }
+.section-label { font-size:10px; letter-spacing:2.5px; color:var(--text3); font-weight:600; margin:16px 0 8px 2px; }
+input, select, textarea { width:100%; background:#1a0c10; border:1px solid var(--border); border-radius:10px; padding:10px 14px; color:#fff; font-size:13px; outline:none; margin-bottom:8px; }
+button { background:var(--pink); border:none; border-radius:10px; padding:10px; color:#fff; font-weight:700; font-size:13px; cursor:pointer; width:100%; margin-bottom:6px; }
+button.red { background:var(--red); }
+table { width:100%; font-size:11px; }
+th, td { padding:6px 4px; border-bottom:1px solid var(--border); text-align:left; }
+th { color:var(--pink); }
+.status-ok { color:var(--green); }
+.status-expired { color:var(--red); }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="topbar">
+    <div class="topbar-title">ADMIN PANEL</div>
+    <button class="logout-btn" onclick="location.href='index.html'">THOÁT</button>
+  </div>
+  <div class="scroll-area">
+    <div class="card">
+      <div style="font-size:16px;font-weight:800;margin-bottom:4px">DASHBOARD</div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Tổng quan hệ thống</div>
+      <table>
+        <tr><td>Tổng key</td><td id="total-keys">0</td></tr>
+        <tr><td>Key đang hoạt động</td><td id="active-keys">0</td></tr>
+        <tr><td>Key hết hạn</td><td id="expired-keys">0</td></tr>
+        <tr><td>Thiết bị đã kích hoạt</td><td id="total-devices">0</td></tr>
+      </table>
+    </div>
+
+    <div class="section-label">TẠO KEY MỚI</div>
+    <div class="card">
+      <div style="font-size:11px;color:var(--text2);margin-bottom:8px">Key sẽ có định dạng: <b>Tweak-[số][chữ]</b></div>
+      <input type="number" id="new-key-num" placeholder="Số (vd: 123)">
+      <input type="text" id="new-key-str" placeholder="Chữ (vd: ABC)">
+      <input type="date" id="new-key-expiry">
+      <input type="number" id="new-key-devices" placeholder="Số thiết bị">
+      <button onclick="createKey()">TẠO KEY</button>
+      <div style="font-size:12px;color:var(--gold);margin-top:4px" id="key-preview">Tweak-</div>
+    </div>
+    <script>
+      document.getElementById('new-key-num').addEventListener('input', updatePreview);
+      document.getElementById('new-key-str').addEventListener('input', updatePreview);
+      function updatePreview() {
+        const num = document.getElementById('new-key-num').value;
+        const str = document.getElementById('new-key-str').value.toUpperCase();
+        document.getElementById('key-preview').textContent = 'Tweak-' + num + str;
+      }
+    </script>
+
+    <div class="section-label">DANH SÁCH KEY</div>
+    <div id="key-list"></div>
+
+    <div class="section-label">NHẬT KÝ HOẠT ĐỘNG</div>
+    <div class="card" id="log-box" style="max-height:200px;overflow-y:auto;font-family:monospace;font-size:11px;color:var(--pink2);white-space:pre-wrap;">[Sẵn sàng] Admin Panel</div>
+  </div>
+</div>
+
+<script>
+// ===== KEY MANAGEMENT =====
+let keys = [];
+const ADMIN_KEY = 'MINHKHANH2026';
+let log = [];
+
+function addLog(msg) {
+  const ts = new Date().toLocaleTimeString();
+  log.push(`[${ts}] ${msg}`);
+  document.getElementById('log-box').textContent = log.slice(-20).join('\n');
+}
+
+async function loadKeys() {
+  try {
+    const resp = await fetch('key.txt');
+    if(!resp.ok) throw new Error('Không tìm thấy key.txt');
+    const text = await resp.text();
+    const lines = text.split('\n');
+    keys = [];
+    for(let line of lines) {
+      line = line.trim();
+      if(!line || line.startsWith('#')) continue;
+      const parts = line.split(',');
+      if(parts.length >= 3) {
+        keys.push({
+          key: parts[0].trim(),
+          expiry: parts[1].trim(),
+          devices: parseInt(parts[2].trim()) || 1,
+          used: parts[3] ? parts[3].trim().split(';') : []
+        });
+      }
+    }
+    addLog('Đã tải ' + keys.length + ' key');
+    renderAll();
+  } catch(e) {
+    addLog('Lỗi: ' + e.message);
+    keys = [{key:'MINHKHANH', expiry:'2099-12-31', devices:999, used:[]}];
+    renderAll();
+  }
+}
+
+function saveKeys() {
+  let content = '# Tweak Lock Key Database\n# Format: KEY,HẠN,THIẾT_BỊ,USED\n';
+  keys.forEach(k => {
+    content += `${k.key},${k.expiry},${k.devices},${k.used.join(';')}\n`;
+  });
+  const blob = new Blob([content], {type:'text/plain'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'key.txt';
+  a.click();
+  addLog('Đã lưu key.txt');
+}
+
+function createKey() {
+  const num = document.getElementById('new-key-num').value;
+  const str = document.getElementById('new-key-str').value.toUpperCase();
+  const expiry = document.getElementById('new-key-expiry').value;
+  const devices = parseInt(document.getElementById('new-key-devices').value);
+  
+  if(!num || !str || !expiry || !devices) {
+    alert('Vui lòng điền đầy đủ thông tin!');
+    return;
+  }
+  const keyStr = 'Tweak-' + num + str;
+  if(keys.find(k => k.key === keyStr)) {
+    alert('Key đã tồn tại!');
+    return;
+  }
+  keys.push({ key: keyStr, expiry: expiry, devices: devices, used: [] });
+  addLog('Đã tạo key: ' + keyStr);
+  document.getElementById('new-key-num').value = '';
+  document.getElementById('new-key-str').value = '';
+  document.getElementById('new-key-expiry').value = '';
+  document.getElementById('new-key-devices').value = '';
+  updatePreview();
+  saveKeys();
+  renderAll();
+}
+
+function deleteKey(key) {
+  keys = keys.filter(k => k.key !== key);
+  addLog('Đã xóa key: ' + key);
+  saveKeys();
+  renderAll();
+}
+
+function renderAll() {
+  // Dashboard
+  const now = new Date();
+  const activeKeys = keys.filter(k => new Date(k.expiry) > now);
+  const expiredKeys = keys.filter(k => new Date(k.expiry) <= now);
+  let totalDevices = 0;
+  keys.forEach(k => totalDevices += k.used.length);
+  
+  document.getElementById('total-keys').textContent = keys.length;
+  document.getElementById('active-keys').textContent = activeKeys.length;
+  document.getElementById('expired-keys').textContent = expiredKeys.length;
+  document.getElementById('total-devices').textContent = totalDevices;
+
+  // Key list
+  const listDiv = document.getElementById('key-list');
+  listDiv.innerHTML = keys.map(k => {
+    const isExpired = new Date(k.expiry) <= new Date();
+    return `<div class="card" style="font-size:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <b style="color:var(--pink)">${k.key}</b>
+          <span class="${isExpired?'status-expired':'status-ok'}">${isExpired?'HẾT HẠN':'HOẠT ĐỘNG'}</span>
+        </div>
+        <button class="red" style="width:auto;padding:4px 10px;font-size:10px" onclick="deleteKey('${k.key}')">XÓA</button>
+      </div>
+      <div>Hạn: ${k.expiry} | TB: ${k.used.length}/${k.devices}</div>
+      ${k.used.length > 0 ? '<div style="font-size:10px;color:var(--text2)">Đã dùng: '+k.used.join(', ')+'</div>' : '<div style="font-size:10px;color:var(--text2)">Chưa có thiết bị nào sử dụng</div>'}
+    </div>`;
+  }).join('');
+}
+
+// ===== INIT =====
+loadKeys();
+</script>
+</body>
+</html>
